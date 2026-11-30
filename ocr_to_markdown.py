@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-v1.21.0 - OCR zu Markdown Konverter mit TUI-Dateiauswahl
+v1.22.0 - OCR zu Markdown Konverter mit TUI-Dateiauswahl
  
 Verwendet ein LLM (via koboldcpp mit OpenAI-kompatibler API) um
 Bilddateien und PDFs zu OCR-lesen und als Markdown mit
@@ -29,6 +29,8 @@ Funktionen:
   automatisch via /api/extra/abort ab und setzt die nächste Seite fort
 - Wiederholungsschleifen über Zeilen hinweg (z.B. '---' auf vielen neuen Zeilen)
   werden nach 20 gleichen Symbolen erkannt und aus dem Text entfernt
+- Optionale Markdown-Formatierung mit rumdl ("rumdl fmt"), inklusive einer
+  .rumdl.toml im Arbeitsverzeichnis
 """
 
 import base64
@@ -1123,6 +1125,43 @@ def process_image_file(image_path: Path) -> tuple[str, str]:
     return language, content
 
 
+def run_rumdl(md_path: Path) -> bool:
+    """Formatiere eine Markdown-Datei mit rumdl, falls es installiert ist.
+
+    rumdl ist eine optionale Abhängigkeit. Der Befehl läuft im Verzeichnis
+    der Datei, damit eine dort liegende .rumdl.toml beachtet wird.
+
+    Args:
+        md_path: Pfad zur Markdown-Datei.
+
+    Returns:
+        True, wenn rumdl ausgeführt wurde, sonst False.
+    """
+    try:
+        result = subprocess.run(
+            ["rumdl", "fmt", str(md_path)],
+            cwd=md_path.parent,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return False
+
+    if result.returncode != 0:
+        console.print(
+            f"[yellow]rumdl fmt fehlgeschlagen:[/yellow] {result.stderr.strip()}"
+        )
+    else:
+        console.print("[green]Markdown mit rumdl formatiert.[/green]")
+    return True
+
+
+def strip_frontmatter(text: str) -> str:
+    """Entferne den YAML-Frontmatter-Block am Anfang eines Markdown-Texts."""
+    return re.sub(r"\A---\n.*?\n---\n\s*", "", text, count=1, flags=re.DOTALL)
+
+
 def save_markdown(file_path: Path, language: str, content: str) -> Path:
     """Speichere Ergebnis als Markdown-Datei mit Frontmatter.
 
@@ -1208,8 +1247,9 @@ def insert_text_into_pdf(pdf_path: Path, markdown_text: str) -> None:
         markdown_text: Der OCR-Text mit Seiten-Überschriften ("# Seite N").
     """
     # Seiteninhalte aus dem kombinierten Markdown-Text extrahieren
-    # Trenner-Format: "# Seite N" (von process_pdf erzeugt)
-    pages_content = re.split(r"\n*# Seite \d+\n*", markdown_text)
+    # Trenner-Format: "Seite N" als Überschrift beliebiger Ebene
+    # (rumdl kann aus mehreren H1 z.B. H2 machen)
+    pages_content = re.split(r"\n*#{1,6}\s+Seite \d+\n*", markdown_text)
     # Leere Einträge entfernen (z.B. Text vor dem ersten Trenner)
     pages_content = [p.strip() for p in pages_content if p.strip()]
 
@@ -1431,7 +1471,7 @@ def convert_html_tables_in_file(md_path: Path) -> None:
 
 def main():
     """Hauptfunktion: Dateiauswahl, OCR-Verarbeitung, Speichern."""
-    console.print("\n[bold cyan]OCR to Markdown Tool v1.21.0[/bold cyan]\n")
+    console.print("\n[bold cyan]OCR to Markdown Tool v1.22.0[/bold cyan]\n")
 
     table_mode = "-t" in sys.argv
     debug_mode = "-d" in sys.argv
@@ -1482,10 +1522,18 @@ def main():
         # Ergebnis als Markdown-Datei speichern
         output_path = save_markdown(selected_file, language, content)
 
+        # Fertige Markdown-Datei mit rumdl formatieren (falls installiert)
+        rumdl_used = run_rumdl(output_path)
+
         # Bei PDF-Input: OCR-Text auch in die Quell-PDF einfügen
         if ext == ".pdf":
             console.print("[cyan]Füge OCR-Text in Quell-PDF ein...[/cyan]")
-            insert_text_into_pdf(selected_file, content)
+            pdf_text = (
+                strip_frontmatter(output_path.read_text(encoding="utf-8"))
+                if rumdl_used
+                else content
+            )
+            insert_text_into_pdf(selected_file, pdf_text)
             console.print(
                 "[green]OCR-Text als durchsuchbare Ebene in Quell-PDF eingefügt (Modus 3).[/green]"
             )

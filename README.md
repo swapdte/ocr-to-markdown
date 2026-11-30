@@ -13,6 +13,7 @@ Ein CLI-Tool zur Konvertierung von Bildern und PDFs in Markdown mithilfe lokaler
 - **HTML-zu-Markdown Tabellenkonvertierung**: Nachträgliche Konvertierung von HTML-Tabellen in Markdown (`-t` Flag)
 - **Echtzeit-Streaming mit Schleifenerkennung**: Erkennt Repetition-Loops (wenn dasselbe Zeichen ≥ 30x am Dokumentende generiert wird, oder dasselbe Symbol ≥ 20x über mehrere Zeilen hinweg wie `---`), bricht die Inferenz über koboldcpps `/api/extra/abort` sofort ab, entfernt die Wiederholungen und setzt den Prozess mit der nächsten Seite fort
 - **PDF-Texteinbettung**: OCR-Text wird optional in die Quell-PDF eingefügt
+- **Optionale Markdown-Formatierung**: Ist [rumdl](https://github.com/rvben/rumdl) installiert, wird die erzeugte `.md` mit `rumdl fmt` gelintet und formatiert — auch der in die PDF eingebettete Text; eine `.rumdl.toml` im Arbeitsverzeichnis wird beachtet
 - **TUI-Dateiauswahl**: Interaktive Dateiauswahl mit [questionary](https://github.com/tmbo/questionary)
 - **Fortschrittsanzeige**: Visuelle Fortschrittsanzeige mit [rich](https://github.com/Textualize/rich)
 
@@ -22,6 +23,7 @@ Ein CLI-Tool zur Konvertierung von Bildern und PDFs in Markdown mithilfe lokaler
 - **koboldcpp** — Lokaler LLM-Server mit OpenAI-kompatibler API auf `http://localhost:5001/v1`. Lädt Modelle automatisch und entlädt sie nach 600 Sekunden Inaktivität
 - **pdftoppm** — PDF-zu-PNG Konvertierung (Teil von [poppler-utils](https://poppler.freedesktop.org/))
 - **ImageMagick** — Bildverarbeitung (`magick`-Befehl, für Bild-Resize)
+- **rumdl** *(optional)* — Markdown-Linter und -Formatter. Liegt `rumdl` im `PATH`, wird die erzeugte `.md` automatisch mit `rumdl fmt` formatiert. Ohne rumdl läuft das Tool unverändert weiter.
 
 ### Empfohlene OCR-Modelle
 
@@ -50,6 +52,17 @@ uv tool install .
 ```bash
 pip install .
 ```
+
+### Optionale rumdl-Formatierung
+
+```bash
+# rumdl gleich mitinstallieren
+uv tool install '.[rumdl]'
+# oder
+pip install '.[rumdl]'
+```
+
+Alternativ lässt sich rumdl separat installieren (z. B. `cargo install rumdl` oder über den Paketmanager). Entscheidend ist, dass `rumdl` im `PATH` liegt; ohne rumdl läuft das Tool unverändert weiter.
 
 ### Entwicklung
 
@@ -145,6 +158,23 @@ KOBOLDCPP_SEED = 3502
 
 koboldcpp lädt Modelle bei Bedarf automatisch und entlädt sie nach 600 Sekunden Inaktivität (Server-Einstellung `--adminunloadtimeout`) — das Tool selbst verwaltet kein Laden/Entladen mehr. Voraussetzung für ein geladen bleibendes Modell: Jeder Request muss die exakte Modell-ID (Dateiname) verwenden — das übernimmt das Tool automatisch.
 
+### rumdl-Formatierung (optional)
+
+Ist `rumdl` im `PATH` vorhanden, formatiert das Tool die fertige Markdown-Datei nach dem Speichern:
+
+```bash
+rumdl fmt <datei>-OCR.md
+```
+
+Der Befehl läuft im Arbeitsverzeichnis des Tools. Eine dort liegende `.rumdl.toml` wird dadurch automatisch verwendet:
+
+```toml
+# .rumdl.toml
+line-length = 120
+```
+
+Bei PDF-Input wird derselbe formatierte Text (ohne Frontmatter) als unsichtbare Textebene in die Quell-PDF eingebettet. Fehlt `rumdl`, wird die Formatierung übersprungen.
+
 ### Schleifenerkennung (Repetition Loop Guard)
 
 Sollte das OCR-Modell am Ende einer Seite in eine Wiederholungsschleife verfallen (z.B. ein Zeichen wiederholt ausgeben), bricht das Tool die Inferenz automatisch ab, schneidet die überflüssigen Zeichen ab und rettet den bisherigen Text:
@@ -189,6 +219,7 @@ Der Abbruch erfolgt latenzfrei direkt über koboldcpps native `/api/extra/abort`
 | [rich](https://github.com/Textualize/rich) | Fortschrittsanzeige und Konsolenausgabe |
 | [pymupdf](https://github.com/pymupdf/PyMuPDF) | PDF-Verarbeitung (Text einbetten) |
 | [pillow](https://python-pillow.org/) | Bildverarbeitung (Resize) |
+| [rumdl](https://github.com/rvben/rumdl) | Markdown-Linting/-Formatierung (optional, `.[rumdl]`) |
 
 Die Kommunikation mit koboldcpp erfolgt über die OpenAI-kompatible API mit der Python-Standardbibliothek (`urllib`) — keine zusätzliche Abhängigkeit nötig.
 
